@@ -48,7 +48,8 @@ ln -s "$repo/orca"/{machine,process,filament} "$work/data/user/default/"
 presets=$work/data/user/default
 
 # The plate OrcaSlicer's window always uses for these printers. Its command
-# line doesn't, and the plate it uses instead leaves the bed at 0 °C for ABS.
+# line doesn't, and the plate it uses instead leaves the bed at 0 °C for ABS,
+# so the bed is checked below.
 "$orca" --datadir "$work/data" \
   --load-settings "$presets/machine/$printer.json;$presets/process/$process.json" \
   --load-filaments "$presets/filament/$filament.json" \
@@ -60,7 +61,8 @@ sliced=("$work/out"/*.gcode)
 [ -f "${sliced[0]}" ] || { tail -5 "$work/log" >&2; fail "OrcaSlicer made no G-code. Its log is $work/log."; }
 [ ${#sliced[@]} = 1 ] || fail "It doesn't fit on one plate."
 bed=$(grep -im1 '^print_start ' "${sliced[0]}" | grep -oiE 'BED=[0-9]+' | cut -d= -f2 || true)
-[ "${bed:-0}" -gt 0 ] || fail "The bed would be at 0 °C, so this wasn't saved."
+wanted=$(sed -n 's/^; hot_plate_temp_initial_layer = //p' "${sliced[0]}")
+[ -n "$bed" ] && [ "$bed" = "$wanted" ] || fail "The bed would start at ${bed:-an unknown temperature}, not the filament's $wanted °C, so this wasn't saved."
 
 mv "${sliced[0]}" "$output"
 echo "$output"
