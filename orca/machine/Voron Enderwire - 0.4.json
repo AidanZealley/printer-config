@@ -1,0 +1,16 @@
+{
+    "from": "User",
+    "inherits": "Voron Switchwire 250 0.4 nozzle",
+    "is_custom_defined": "0",
+    "machine_start_gcode": "M104 S0 ; Stops OrcaSlicer from sending temp waits separately\nM140 S0\nprint_start EXTRUDER=[first_layer_temperature] BED=[first_layer_bed_temperature] CHAMBER=[chamber_temperature]",
+    "name": "Voron Enderwire - 0.4",
+    "printable_area": [
+        "13x15",
+        "213x15",
+        "213x235",
+        "13x235"
+    ],
+    "printable_height": "180",
+    "printer_settings_id": "Voron Enderwire - 0.4",
+    "version": "2.1.0.1"
+}

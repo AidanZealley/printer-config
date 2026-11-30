@@ -1,0 +1,69 @@
+#!/bin/bash
+# Slices a model with the presets in this repository.
+#
+#   scripts/slice <printer> <process> <filament> <model> [output.gcode]
+#   scripts/slice --list
+#
+# Names are the presets' own, as --list shows them. ORCA is the orca-slicer
+# program, if it isn't on PATH or in ~/orca/squashfs-root/bin.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+fail() { echo "$*" >&2; exit 1; }
+
+if [ "${1:-}" = --list ]; then
+  for type in machine process filament; do
+    echo "$type:"
+    for file in "$repo/orca/$type"/*.json; do echo "  $(basename "$file" .json)"; done
+  done
+  exit
+fi
+[ $# = 4 ] || [ $# = 5 ] || fail "Usage: slice <printer> <process> <filament> <model> [output.gcode], or slice --list"
+printer=$1 process=$2 filament=$3 model=$4
+output=${5:-$(basename "${model%.*}")-$filament.gcode}
+[ -f "$model" ] || fail "No model at $model."
+[ -f "$repo/orca/machine/$printer.json" ] || fail "No printer called $printer. See slice --list."
+[ -f "$repo/orca/process/$process.json" ] || fail "No process called $process. See slice --list."
+[ -f "$repo/orca/filament/$filament.json" ] || fail "No filament called $filament. See slice --list."
+# A process can name its printer, as in "0.20mm Standard @Voron 0.2".
+for name in "Voron 0.2" "Voron 2.4" "Voron Enderwire"; do
+  if [[ $process = *@"$name"* && $printer != "$name "* ]]; then
+    fail "$process is for the $name."
+  fi
+done
+
+orca=${ORCA:-$(command -v orca-slicer || echo "$HOME/orca/squashfs-root/bin/orca-slicer")}
+[ -x "$orca" ] || fail "No OrcaSlicer at $orca. Set ORCA to the program."
+profiles=$(dirname "$orca")/../resources/profiles
+[ -d "$profiles" ] || fail "No OrcaSlicer profiles at $profiles."
+
+# OrcaSlicer fills in what a preset inherits only for presets in its own data
+# folder, so it gets one with ours and the vendors they inherit from. Not
+# every vendor's: some reuse our presets' names. Left in the system's temporary
+# folder, where its log helps if a slice goes wrong.
+work=$(mktemp -d)
+mkdir -p "$work/data/system" "$work/data/user/default" "$work/out"
+ln -s "$(cd "$profiles" && pwd)"/{Voron,OrcaFilamentLibrary}.opc "$work/data/system/"
+ln -s "$repo/orca"/{machine,process,filament} "$work/data/user/default/"
+presets=$work/data/user/default
+
+# The plate OrcaSlicer's window always uses for these printers. Its command
+# line doesn't, and the plate it uses instead leaves the bed at 0 °C for ABS.
+"$orca" --datadir "$work/data" \
+  --load-settings "$presets/machine/$printer.json;$presets/process/$process.json" \
+  --load-filaments "$presets/filament/$filament.json" \
+  --curr-bed-type "High Temp Plate" \
+  --arrange 1 --ensure-on-bed --slice 0 --outputdir "$work/out" "$model" \
+  > "$work/log" 2>&1 || { tail -5 "$work/log" >&2; fail "OrcaSlicer couldn't slice it. Its log is $work/log."; }
+
+sliced=("$work/out"/*.gcode)
+[ -f "${sliced[0]}" ] || { tail -5 "$work/log" >&2; fail "OrcaSlicer made no G-code. Its log is $work/log."; }
+[ ${#sliced[@]} = 1 ] || fail "It doesn't fit on one plate."
+bed=$(grep -im1 '^print_start ' "${sliced[0]}" | grep -oiE 'BED=[0-9]+' | cut -d= -f2 || true)
+[ "${bed:-0}" -gt 0 ] || fail "The bed would be at 0 °C, so this wasn't saved."
+
+mv "${sliced[0]}" "$output"
+echo "$output"
+grep -im1 '^print_start ' "$output"
+grep -E '^; (estimated printing time \(normal|total filament used \[g\]|total layer number|max_z_height)' "$output" | sed 's/^; //' || true
+grep -oE '"warning_message": *"[^"]+"' "$work/out/result.json" | sed -E 's/.*: *"(.*)"/Warning: \1/' || true

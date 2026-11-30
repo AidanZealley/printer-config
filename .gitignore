@@ -1,0 +1,4 @@
+# OrcaSlicer keeps its sync state for each machine beside each preset.
+*.info
+*.tmp
+.DS_Store
