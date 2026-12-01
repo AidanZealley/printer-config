@@ -22,7 +22,7 @@ scripts/slice --list
 scripts/slice "Voron 0.2 - 0.4" "0.20mm Standard @Voron 0.2" "Overture ABS (Black)" model.stl
 ```
 
-It needs OrcaSlicer 2.5.3 or newer on Linux. An extracted AppImage works: run it with `--appimage-extract` in `~/orca`.
+It needs OrcaSlicer 2.5.3 or newer on Linux. On Debian 13, `scripts/setup` installs it in `~/orca`, and SolidCraft in `~/solidcraft` for making models.
 
 ## It's public
 
