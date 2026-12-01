@@ -50,10 +50,17 @@ presets=$work/data/user/default
 # The plate OrcaSlicer's window always uses for these printers. Its command
 # line doesn't, and the plate it uses instead leaves the bed at 0 °C for ABS,
 # so the bed is checked below.
-"$orca" --datadir "$work/data" \
+#
+# The 3MF is for its picture of the plate, which OrcaSlicer draws only with a
+# display. Indigo marks what was sliced here in a printer's file list; the
+# colour changes nothing printed.
+display=()
+! command -v xvfb-run > /dev/null || display=(xvfb-run -a)
+"${display[@]}" "$orca" --datadir "$work/data" \
   --load-settings "$presets/machine/$printer.json;$presets/process/$process.json" \
   --load-filaments "$presets/filament/$filament.json" \
   --curr-bed-type "High Temp Plate" \
+  --filament-colour "#818CF8" --export-3mf plate.3mf \
   --arrange 1 --ensure-on-bed --slice 0 --outputdir "$work/out" "$model" \
   > "$work/log" 2>&1 || { tail -5 "$work/log" >&2; fail "OrcaSlicer couldn't slice it. Its log is $work/log."; }
 
@@ -64,7 +71,19 @@ bed=$(grep -im1 '^print_start ' "${sliced[0]}" | grep -oiE 'BED=[0-9]+' | cut -d
 wanted=$(sed -n 's/^; hot_plate_temp_initial_layer = //p' "${sliced[0]}")
 [ -n "$bed" ] && [ "$bed" = "$wanted" ] || fail "The bed would start at ${bed:-an unknown temperature}, not the filament's $wanted °C, so this wasn't saved."
 
-mv "${sliced[0]}" "$output"
+# The command line leaves the picture out of the G-code, so it goes in here, as
+# OrcaSlicer's window would write it: a PNG in base64, in comments.
+for image in plate_1_small plate_1; do
+  unzip -p "$work/out/plate.3mf" "Metadata/$image.png" > "$work/$image.png" 2> /dev/null || continue
+  # A PNG's size is in its header.
+  size=$(od -An -tu1 -j16 -N8 "$work/$image.png" | awk '{ print $3 * 256 + $4 "x" $7 * 256 + $8 }')
+  data=$(base64 -w 78 "$work/$image.png")
+  printf '\n; THUMBNAIL_BLOCK_START\n;\n; thumbnail begin %s %s\n' "$size" "$(tr -d '\n' <<< "$data" | wc -c)"
+  sed 's/^/; /' <<< "$data"
+  printf '; thumbnail end\n; THUMBNAIL_BLOCK_END\n'
+done > "$work/pictures"
+[ -s "$work/pictures" ] || echo "Warning: no preview picture. Run scripts/setup again for one."
+sed "/^; HEADER_BLOCK_END/r $work/pictures" "${sliced[0]}" > "$output"
 echo "$output"
 grep -im1 '^print_start ' "$output"
 grep -E '^; (estimated printing time \(normal|total filament used \[g\]|total layer number|max_z_height)' "$output" | sed 's/^; //' || true
